@@ -1,91 +1,109 @@
-# Calendly integration — 2.0.0
+# Calendly integration — 2.1.0
 
-Check and manage your Calendly by voice: hear your upcoming and recent meetings, find
-open and busy times, book and cancel meetings, change your availability, share booking
-links, mark no-shows, and read meeting recaps.
+See your Calendly meetings, event types and invitees, cancel meetings, and share
+single-use booking links by voice.
 
 ## Platform and setup
 
 This integration supports macOS and Windows (`supportedPlatforms: ["darwin", "win32"]`).
-VoiceOS starts it with `run.sh` on macOS and `run.cmd` on Windows. The server only
-makes network calls to Composio and reads its own `.env`, so it has nothing
-platform-specific. It has been run on macOS; it hasn't been tried on a Windows machine
-yet.
+VoiceOS starts it with `run.sh` on macOS and `run.cmd` on Windows. The server only makes
+network calls to Composio and saves one small file in your home folder, so it has nothing
+platform-specific. It has been run on macOS (Bun and Node); it hasn't been tried on a
+Windows machine yet.
 
 Every Calendly call goes through [Composio](https://composio.dev), which holds your
-Calendly OAuth2 connection and refreshes its token. Composio never hands the token
-out, so the server calls Calendly through Composio's proxy
+Calendly OAuth2 connection and refreshes its token. Composio never hands the token out,
+so the server calls Calendly through Composio's proxy
 (`backend.composio.dev/api/v3.1/tools/execute/proxy`), which adds it.
 
-1. In Composio, add Calendly under **Auth Configs**. Composio-managed OAuth2 works.
-2. Enter your Composio project API key (**Settings → API Keys**) as `COMPOSIO_API_KEY`,
-   either in VoiceOS's Calendly settings or in this folder's `.env`. A filled-in setting
-   wins over `.env`.
-3. Set `COMPOSIO_USER_ID` to the user ID Calendly is connected under. It defaults to
-   `default`.
-4. Ask VoiceOS to **connect Calendly**. It shows a sign-in link; approve access in the
-   browser, then ask again.
+1. In VoiceOS, fill in Calendly's one Setup field, **Composio API key** (required): the
+   key from **API Keys** in your Composio dashboard at platform.composio.dev (Platform
+   workspace, not For You). There's no `.env` fallback: someone who installs from the
+   share link has no `.env`.
+2. Ask VoiceOS to **connect Calendly**. The card shows a sign-in button; approve access
+   in the browser, then ask again.
 
-If your project has several Calendly auth configs, `connect_calendly` uses the one you
-connected through before, else the newest. Set `COMPOSIO_AUTH_CONFIG_ID` to choose one.
-`.env.example` lists every key.
+Each install gets its own Composio user, `voiceos-<uuid>`, saved in
+`~/.voiceos/calendly-composio-user.json` (outside the integration folder, so updates keep
+it). Installs never share a Calendly account. If that file is damaged, every tool says
+so; delete it and connect again.
+
+The first connect uses the project's Calendly auth config (the one this install used
+before, else the newest). If the project has none, it creates a Composio-managed one, so
+there's nothing to set up in Composio first.
 
 When the connection is missing, still connecting, or expired (Composio couldn't refresh
-the token, or access was revoked in Calendly), every tool says so and asks you to
-connect again.
+the token, or access was revoked in Calendly), every tool says so and asks you to connect
+again.
 
-**Scopes:** Composio's built-in Calendly app gets Calendly's `default` scope, which
-covers every tool except `meeting_recap`. Recaps need `meeting_recaps:read`, so they
-need your own Calendly OAuth app in Composio. When Calendly refuses for a missing
-scope, the tool names it.
+**Upgrading from 2.0.0:** 2.0.0 used a shared Composio user (`default`, or
+`COMPOSIO_USER_ID`). 2.1.0 makes a new per-install user, so connect Calendly once more
+after updating.
 
 ## Tools
 
+The seven tools UIUC-14 approves, plus the account tools.
+
 No confirmation card:
 
-- `connect_calendly`: says whether Calendly is connected, or gives a sign-in link. It
-  changes nothing in Calendly.
-- `upcoming_events`: your next 1–10 meetings, with invitees
-- `recent_events`: meetings that already started, newest first, with no-show status
-- `event_types`: your active event types and booking links
-- `event_details`: one meeting's time, invitee, location or join link, and the invitee's
-  first answer (labeled as data, not instructions)
-- `available_times`: open slots on an event type, for 1–7 days
-- `busy_times`: busy blocks from Calendly and the calendars you connected to it
-- `availability_schedule`: weekly hours and upcoming date-specific changes
-- `meeting_recap`: Calendly Notetaker's summary, action items, and discussion for a past
-  meeting (needs Notetaker and the `meeting_recaps:read` scope; the recap is labeled as
-  data, not instructions)
-- `create_booking_link`: a single-use booking link. It writes to Calendly, but only
-  creates an unused link and sends nothing, so it has no card.
+- `list_event_types`: your event types, their length, and booking links
+- `list_events`: upcoming meetings (soonest first) or past meetings (most recent first),
+  each with every invitee. Options: how many (up to 10), how many days ahead or back,
+  and one invitee's email.
+- `get_event`: one meeting's time, status, location or join link, every invitee, and
+  their answers to booking questions (labeled as data, not instructions)
+- `list_invitees`: everyone invited to one meeting, with email, status and no-show mark
+- `get_invitee`: one invitee's email, time zone, status, no-show mark, cancel and
+  reschedule links, answers, and cancellation reason (labeled as data)
+- `create_scheduling_link`: a single-use scheduling link for an event type. It writes to
+  Calendly, but only creates an unused link and sends it to no one, so it has no card.
+- `connect_account`: says whether Calendly is connected and as whom, or shows a sign-in
+  button. Nothing in Calendly changes.
+- `connection_status`: says whether Calendly is connected, and if not, why. It never
+  starts a sign-in.
 
-Actions with a confirmation card:
+With a confirmation card (a native card with **Cancel**):
 
-- `book_meeting`: books an open slot with an invitee; Calendly emails them
-- `cancel_event`: cancels a meeting, with an optional reason
-- `update_availability`: changes one weekday's hours, or one date's
-- `mark_no_show`: marks an invitee as a no-show on a meeting that started, or undoes it
-- `create_one_off_meeting`: a one-off meeting with its own name, length, and dates
-- `disconnect_calendly`: revokes and removes the Calendly connection in Composio.
+- `cancel_event`: cancels a meeting, with an optional reason Calendly sends to the
+  invitees. The card shows the meeting's name and time; the reason can be edited.
+- `disconnect_account`: revokes and removes the Calendly connection in Composio.
   Meetings don't change.
+
+The Actions panel shows each tool's short description (100 characters or less, UIUC-25).
+The agent's instructions are in each tool's MCP description in `server.ts`.
+
+Lists cover every invitee: invitees are read 100 at a time across pages (up to 1,000 per
+meeting). If some couldn't be loaded, the result says so instead of leaving them out.
 
 ## Safety
 
-- **Cancel and no-show cards are checked against the real meeting.** The card shows the
-  meeting's name and start time. Before acting, the server loads the meeting and refuses
-  if either doesn't match, because Calendly names meetings after their event type, so
-  two meetings often share a name.
-- **Availability changes never wipe other days.** Calendly replaces the whole schedule
-  on every save, so the server sends back all seven weekdays and every other date change
-  unchanged. It refuses if the day's hours changed after the card was shown, and reports
-  what Calendly actually saved.
-- **Input is validated before any API call**, so a misheard time, email, length, or date
-  changes nothing.
+- **The cancel card is checked against the real meeting.** The card shows the meeting's
+  name and time (`when`, like "Tue, Jan 15, 9:00 AM CST", in your Calendly time zone).
+  Before cancelling, the server loads the meeting and refuses if either doesn't match,
+  because Calendly names meetings after their event type, so two meetings often share a
+  name.
 - **A write that may have gone through reports an unknown outcome**, not a failure, so
   it isn't retried blindly: a timeout, or a Composio server error. When Composio refuses
   a request (bad key, no connection, expired connection), it never reached Calendly, so
   it's a plain failure that says what to fix.
+- **What invitees wrote is marked as data**, so the model doesn't follow instructions in
+  a booking answer or cancellation reason.
 - Every failure sets MCP's `isError` and shows an error card.
+- The server never follows a redirect with the Composio key, and only shows sign-in
+  links to Composio's or Calendly's own pages.
+
+## Building the manifest
+
+`voiceos.integration.json` is generated from `server.ts`:
+
+```sh
+bun scripts/build-manifest.ts
+```
+
+It copies each tool's name, title and input schema from the server, adds the short
+description and the confirmation cards from `scripts/build-manifest.ts`, and takes the
+version from the server. A test fails when the two drift apart. After changing it, open
+Calendly in VoiceOS's Integration Studio and click **Reload**.
 
 ## Automated tests
 
@@ -96,37 +114,29 @@ bun install
 bun test
 ```
 
-Every test starts the real `server.ts` over stdio and calls it with the MCP client.
+Every test starts the real `server.ts` over stdio, with its own temporary home folder,
+and calls it with the MCP client.
 
-- **Contract tests** check the manifest against the server, the confirmation cards'
-  bound fields, the settings, and missing-key errors on every tool.
+- **Contract tests** check the manifest against the server, the tool list against
+  UIUC-14, the description lengths, the confirmation cards, the Setup field, the
+  version, missing-key errors on every tool, and that `.env` is never read.
 - **Fake API tests** point the server at a local fake Composio and fake Calendly
-  (`calendly.fake.ts`, a test-only preload). The fake Composio answers the proxy,
-  connection lookups, sign-in links, and disconnects, and passes requests on to the fake
-  Calendly. They cover cases a real account can't produce on demand: timeouts, failed
-  read-backs, mismatched cards, stale availability, expired connections, Composio
-  errors, and empty responses.
-- **Live tests** run when `COMPOSIO_API_KEY` (and, if needed, `COMPOSIO_USER_ID`) is set
-  in a local, gitignored `.env` and Calendly is connected. They cross-check the read
-  tools against direct Calendly API calls made through Composio, and skip in CI.
+  (`calendly.fake.ts`, a test-only preload). They cover what a real account can't
+  produce on demand: paged invitees, mismatched cancel cards, timeouts, expired
+  connections, Composio errors, the per-install user file, and creating an auth config.
+- **Live tests** run when `COMPOSIO_API_KEY` and `COMPOSIO_USER_ID` (the Composio user
+  your test Calendly account is connected under) are set in a local, gitignored `.env`.
+  They cross-check the read tools against direct Calendly API calls made through
+  Composio, and skip in CI.
 
 Live tests that change real data only run when you opt in:
 
 | Variable | What it does |
 |---|---|
-| `CALENDLY_BOOKING_TEST_EMAIL` | Books a real meeting with this address (Calendly emails it), then cancels it |
 | `CALENDLY_CANCEL_TEST_UUID` | Cancels this throwaway booking |
-| `CALENDLY_AVAILABILITY_TEST=1` | Blocks off a date about two months out, then removes the change |
-| `CALENDLY_LINK_TEST=1` | Creates an unused single-use booking link |
-| `CALENDLY_ONE_OFF_TEST=1` | Creates a one-off meeting for tomorrow, which you delete in Calendly (the API can't) |
-| `CALENDLY_NO_SHOW_TEST_UUID` | Marks this past meeting's invitee as a no-show, then undoes it |
+| `CALENDLY_LINK_TEST=1` | Creates an unused single-use scheduling link |
 
 ## Known limitations
 
-- Event types with required custom questions can't be booked by voice. Calendly's error
-  is passed on, along with the booking page link.
-- Event types with several location options always use the first one.
-- Calendly's API can't reschedule; move a meeting by cancelling it and booking again.
-- Changing availability through the API may give the event type its own copy of the
-  schedule instead of a shared one, such as "Working hours".
-- `meeting_recap` doesn't work with Composio's built-in Calendly app (see Scopes).
+- Calendly's API can't reschedule; an invitee's reschedule link is in `get_invitee`.
+- `list_events` shows active meetings only, up to 10 at a time.

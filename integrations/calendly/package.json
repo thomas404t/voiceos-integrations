@@ -1,8 +1,8 @@
 {
   "name": "calendly",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "private": true,
-  "description": "View, book, and cancel Calendly meetings through Composio (OAuth2), find open and busy times, change your availability, share booking links, mark no-shows, and read meeting recaps.",
+  "description": "See your Calendly meetings, event types and invitees, cancel meetings and share booking links by voice, through Composio (OAuth2).",
   "type": "module",
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.28.0",

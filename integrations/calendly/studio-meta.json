@@ -8,7 +8,7 @@
     ],
     "toolPreviews": [
       {
-        "tool": "upcoming_events",
+        "tool": "list_events",
         "sampleArgs": {
           "count": 5
         },
@@ -51,7 +51,7 @@
         ]
       },
       {
-        "tool": "event_types",
+        "tool": "list_event_types",
         "sampleArgs": {
           "active_only": true
         },
@@ -89,7 +89,7 @@
         ]
       },
       {
-        "tool": "event_details",
+        "tool": "get_event",
         "sampleArgs": {
           "event_uuid": "7a8b9c0d-1234-5678-90ab-cdef12345678"
         },
@@ -136,7 +136,7 @@
           "event_uuid": "7a8b9c0d-1234-5678-90ab-cdef12345678",
           "event_name": "Product Sync with Alex",
           "reason": "Rescheduling due to travel conflict",
-          "start_time": "2025-05-14T15:00:00.000000Z"
+          "when": "Wed, May 14, 2025, 10:00 AM CDT"
         },
         "stressCases": [
           {
@@ -145,7 +145,7 @@
               "event_uuid": "7a8b9c0d-1234-5678-90ab-cdef12345678",
               "event_name": "Quarterly Enterprise Architecture, Cloud Migration Strategy, and Multi-Region Resiliency Review Session with External Engineering Staff",
               "reason": "Emergency customer escalation on our production cluster requiring immediate incident response and root-cause analysis through the afternoon.",
-              "start_time": "2025-05-14T15:00:00.000000Z"
+              "when": "Wed, May 14, 2025, 10:00 AM CDT"
             },
             "sampleData": {
               "canceled": true,
