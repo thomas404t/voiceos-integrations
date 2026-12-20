@@ -453,7 +453,7 @@ const LS_CSS = `
 .ls-btn{display:inline-block;margin-top:2px;padding:7px 14px;border-radius:8px;background:var(--accent);color:#fff;font-size:12.5px;font-weight:600;text-decoration:none}
 .ls-err{display:flex;align-items:center;gap:10px;padding:9px 12px;background:var(--fill-1);border-radius:8px;border:1px solid var(--line)}
 .ls-err-icon{color:var(--bad);flex:none;display:flex}
-.ls-err-text{font-size:12px;color:var(--ink-2);min-width:0;overflow:hidden;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical}
+.ls-err-text{font-size:12px;line-height:17px;color:var(--ink-2);min-width:0;overflow:hidden;display:-webkit-box;-webkit-line-clamp:6;-webkit-box-orient:vertical}
 `;
 
 function glance(body: string, height: number) {
@@ -476,10 +476,15 @@ function textResult(payload: Record<string, unknown>, isError = false): ToolResu
   };
 }
 
+/** About how many characters of an error message fit on one line of the error card. */
+export const ERR_CHARS_PER_LINE = 48;
+
 /** A failed tool call: flagged with MCP's isError, with the message for the model and a card for the user. */
 function errorResult(message: string, extra: Record<string, unknown> = {}): ToolResult {
   const body = `<div class="ls-card">${header("Calendly")}<div class="ls-err"><span class="ls-err-icon">${ICON.alert}</span><span class="ls-err-text">${esc(message)}</span></div></div>`;
-  return textResult({ error: true, message, ...extra, _voiceos_glance: glance(body, 130) }, true);
+  // Show the whole message (a cancel refusal names both meetings), up to 6 lines.
+  const lines = Math.min(6, Math.max(3, Math.ceil(message.length / ERR_CHARS_PER_LINE)));
+  return textResult({ error: true, message, ...extra, _voiceos_glance: glance(body, 130 + (lines - 3) * 17) }, true);
 }
 
 /**
@@ -725,7 +730,8 @@ server.registerTool(
       invitees,
       ...(complete ? {} : { invitees_note: INCOMPLETE_INVITEES }),
       ...(answers ? { invitee_answers: answers } : {}),
-      _voiceos_glance: glance(body, firstAnswer ? 210 : 165),
+      // The answer box wraps to 2 lines, so leave room for both.
+      _voiceos_glance: glance(body, firstAnswer ? 228 : 165),
     });
   })
 );
