@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "com.voiceos.generated.calendly",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "name": "Calendly",
   "summary": "See your Calendly meetings, event types and invitees, cancel meetings and share booking links by voice.",
   "description": "VoiceOS integration for Calendly, connected through Composio (OAuth2): connect or disconnect Calendly by voice, and Composio keeps the sign-in fresh. List upcoming or past meetings with every invitee, open a meeting or one invitee's details and answers, list your event types and their booking links, create single-use scheduling links, and cancel meetings with an optional reason. Cancelling and disconnecting show a confirmation card first, with Cancel.",

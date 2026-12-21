@@ -30,7 +30,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { renderCustom, markHtml, esc, clip } from "./widgetKit.ts";
 
-export const VERSION = "2.1.0";
+export const VERSION = "2.1.1";
 const server = new McpServer({ name: "calendly", version: VERSION });
 const ACCENT = "#006bff"; // Calendly brand blue
 
@@ -480,8 +480,8 @@ function textResult(payload: Record<string, unknown>, isError = false): ToolResu
 export const ERR_CHARS_PER_LINE = 48;
 
 /** A failed tool call: flagged with MCP's isError, with the message for the model and a card for the user. */
-function errorResult(message: string, extra: Record<string, unknown> = {}): ToolResult {
-  const body = `<div class="ls-card">${header("Calendly")}<div class="ls-err"><span class="ls-err-icon">${ICON.alert}</span><span class="ls-err-text">${esc(message)}</span></div></div>`;
+function errorResult(message: string, extra: Record<string, unknown> = {}, title = "Calendly"): ToolResult {
+  const body = `<div class="ls-card">${header(title)}<div class="ls-err"><span class="ls-err-icon">${ICON.alert}</span><span class="ls-err-text">${esc(message)}</span></div></div>`;
   // Show the whole message (a cancel refusal names both meetings), up to 6 lines.
   const lines = Math.min(6, Math.max(3, Math.ceil(message.length / ERR_CHARS_PER_LINE)));
   return textResult({ error: true, message, ...extra, _voiceos_glance: glance(body, 130 + (lines - 3) * 17) }, true);
@@ -492,10 +492,10 @@ function errorResult(message: string, extra: Record<string, unknown> = {}): Tool
  * response) may have reached Calendly, so it must not be reported as failed:
  * retrying could repeat the action.
  */
-function outcomeUnknownResult(action: string): ToolResult {
+function outcomeUnknownResult(action: string, title: string): ToolResult {
   return errorResult(`Calendly didn't confirm the ${action}, so it may or may not have gone through. Check Calendly before trying again.`, {
     outcome: "unknown",
-  });
+  }, title);
 }
 
 /**
@@ -504,17 +504,18 @@ function outcomeUnknownResult(action: string): ToolResult {
  * turn a throw into an unknown outcome.
  */
 function withAuth(
+  title: string,
   fallback: string,
   handler: (auth: Auth, args: any) => Promise<ToolResult>,
   onError?: (err: any) => ToolResult | undefined
 ) {
   return async (args: any): Promise<ToolResult> => {
     const creds = getAuth();
-    if ("missing" in creds) return errorResult(creds.missing, { missing_setup: true });
+    if ("missing" in creds) return errorResult(creds.missing, { missing_setup: true }, title);
     try {
       return await handler(creds.auth, args ?? {});
     } catch (err: any) {
-      return onError?.(err) ?? errorResult(err?.message || fallback);
+      return onError?.(err) ?? errorResult(err?.message || fallback, {}, title);
     }
   };
 }
@@ -535,7 +536,7 @@ server.registerTool(
       active_only: z.boolean().optional().describe("Only active event types (default true)"),
     } as any,
   },
-  withAuth("Failed to fetch event types.", async (auth, args) => {
+  withAuth("Can't load event types", "Failed to fetch event types.", async (auth, args) => {
     const user = await getUser(auth);
     const activeOnly = args.active_only ?? true;
     const { items: types } = await fetchAllPages(`/event_types?user=${encodeURIComponent(user.uri)}${activeOnly ? "&active=true" : ""}`, auth, 3);
@@ -588,7 +589,7 @@ server.registerTool(
       invitee_email: z.string().optional().describe("Only meetings with this invitee's email address"),
     } as any,
   },
-  withAuth("Failed to fetch meetings.", async (auth, args) => {
+  withAuth("Can't load meetings", "Failed to fetch meetings.", async (auth, args) => {
     const past = args.when === "past";
     const count = Math.min(Math.max(Math.trunc(args.count ?? 5), 1), 10);
     const days: number | undefined = args.days ?? (past ? 7 : undefined);
@@ -678,7 +679,7 @@ server.registerTool(
       event_uuid: z.string().describe("The meeting's uuid (or URI), from list_events"),
     } as any,
   },
-  withAuth("Meeting not found.", async (auth, args) => {
+  withAuth("Can't load meeting", "Meeting not found.", async (auth, args) => {
     const uuid = extractUuid(args.event_uuid);
     if (!uuid) throw new Error("Please give the meeting's event_uuid, from list_events.");
     const ev = (await fetchCalendly(`/scheduled_events/${encodeURIComponent(uuid)}`, auth))?.resource;
@@ -703,7 +704,7 @@ server.registerTool(
     const first = active[0];
     const firstAnswer = answers?.items[0];
 
-    const body = `<div class="ls-card">${badgeHeader(canceled ? "Cancelled" : "Meeting", canceled ? "bad" : "")}
+    const body = `<div class="ls-card">${badgeHeader(canceled ? "Canceled" : "Meeting", canceled ? "bad" : "")}
   <div class="ls-title">${esc(clip(ev.name || "Scheduled Meeting", 45))}</div>
   <div class="ls-sub">${esc(`${when} – ${clockLabel(ev.end_time, tz)}`)}</div>
   <div class="ls-grid">
@@ -744,13 +745,13 @@ server.registerTool(
   {
     title: "List invitees",
     description:
-      "List everyone invited to one Calendly meeting, with their email, status and no-show mark. Use when the user asks who's coming to a meeting, who booked it, or who cancelled.",
+      "List everyone invited to one Calendly meeting, with their email, status and no-show mark. Use when the user asks who's coming to a meeting, who booked it, or who canceled.",
     inputSchema: {
       event_uuid: z.string().describe("The meeting's uuid (or URI), from list_events"),
       status: z.enum(["active", "canceled"]).optional().describe("Only invitees with this status (default: all)"),
     } as any,
   },
-  withAuth("Failed to fetch the invitees.", async (auth, args) => {
+  withAuth("Can't load invitees", "Failed to fetch the invitees.", async (auth, args) => {
     const uuid = extractUuid(args.event_uuid);
     if (!uuid) throw new Error("Please give the meeting's event_uuid, from list_events.");
     const meeting = (await fetchCalendly(`/scheduled_events/${encodeURIComponent(uuid)}`, auth))?.resource;
@@ -764,11 +765,11 @@ server.registerTool(
       .map(
         (i) =>
           `<div class="ls-rw"><span class="ls-pill">${ICON.user}</span><div class="ls-mid"><span class="ls-t">${esc(clip(i.name || i.email || "Invitee", 34))}</span><span class="ls-s">${esc(clip(i.email || "", 40))}</span></div>${
-            i.status === "canceled" ? `<span class="ls-tag">Cancelled</span>` : i.no_show ? `<span class="ls-tag">No-show</span>` : ""
+            i.status === "canceled" ? `<span class="ls-tag">Canceled</span>` : i.no_show ? `<span class="ls-tag">No-show</span>` : ""
           }</div>`
       )
       .join("");
-    const which = args.status === "canceled" ? "cancelled " : args.status === "active" ? "active " : "";
+    const which = args.status === "canceled" ? "canceled " : args.status === "active" ? "active " : "";
     const body = `<div class="ls-card">${header(meeting.name || "Invitees", `${invitees.length} ${invitees.length === 1 ? "invitee" : "invitees"}`)}${
       invitees.length ? rows : `<div class="ls-empty">No ${which}invitees</div>`
     }${invitees.length > shown.length ? `<div class="ls-more">+${invitees.length - shown.length} more</div>` : ""}</div>`;
@@ -801,7 +802,7 @@ server.registerTool(
         .describe("The invitee's uuid, email or name, from list_events or list_invitees. Omit when the meeting has one invitee."),
     } as any,
   },
-  withAuth("Failed to fetch the invitee.", async (auth, args) => {
+  withAuth("Can't load invitee", "Failed to fetch the invitee.", async (auth, args) => {
     let eventUuid = extractUuid(args.event_uuid);
     let ref = String(args.invitee ?? "").trim();
     // An invitee URI names its meeting too.
@@ -842,7 +843,7 @@ server.registerTool(
     const canceled = match.status === "canceled";
     const noShow = !!match.no_show;
 
-    const body = `<div class="ls-card">${badgeHeader(canceled ? "Cancelled" : noShow ? "No-show" : "Invitee", canceled || noShow ? "bad" : "good")}
+    const body = `<div class="ls-card">${badgeHeader(canceled ? "Canceled" : noShow ? "No-show" : "Invitee", canceled || noShow ? "bad" : "good")}
   <div class="ls-title">${esc(clip(match.name || match.email || "Invitee", 44))}</div>
   <div class="ls-sub">${esc(clip([match.email, meeting.name].filter(Boolean).join(" · "), 60))}</div>
   ${qa[0] ? `<div class="ls-box wrap">${esc(clip(`${qa[0].question ? `${qa[0].question}: ` : ""}${qa[0].answer}`, 160))}</div>` : ""}
@@ -890,7 +891,7 @@ server.registerTool(
   {
     title: "Cancel event",
     description:
-      "Cancel a scheduled Calendly meeting, with an optional reason Calendly sends to the invitees. Use when the user asks to cancel a meeting. Get the meeting from list_events or get_event first and pass its exact name and when: the user approves those on the confirmation card, and nothing is cancelled if they don't match event_uuid.",
+      "Cancel a scheduled Calendly meeting, with an optional reason Calendly sends to the invitees. Use when the user asks to cancel a meeting. Get the meeting from list_events or get_event first and pass its exact name and when: the user approves those on the confirmation card, and nothing is canceled if they don't match event_uuid.",
     inputSchema: {
       event_uuid: z.string().describe("The meeting's uuid (or URI), from list_events or get_event"),
       event_name: z.string().describe("The meeting's exact name, from list_events or get_event"),
@@ -899,6 +900,7 @@ server.registerTool(
     } as any,
   },
   withAuth(
+    "Can't cancel meeting",
     "Failed to cancel the meeting.",
     async (auth, args) => {
       const uuid = extractUuid(args.event_uuid);
@@ -908,15 +910,15 @@ server.registerTool(
       const tz = (await getUser(auth)).timezone;
       const meetingTitle = ev.name || "Scheduled Meeting";
       const when = whenLabel(ev.start_time, tz);
-      if (ev.status === "canceled") return errorResult(`"${meetingTitle}" (${when}) is already cancelled.`, { canceled: false });
+      if (ev.status === "canceled") return errorResult(`"${meetingTitle}" (${when}) is already canceled.`, { canceled: false }, `Can't cancel ${meetingTitle}`);
 
       const shownName = String(args.event_name ?? "").trim();
       const shownWhen = String(args.when ?? "").trim();
       if (!sameMeeting(ev, shownName, shownWhen, tz)) {
-        return errorResult(`Nothing was cancelled. This meeting is "${meetingTitle}" (${when}), but the confirmation showed "${shownName}" (${shownWhen}).`, {
+        return errorResult(`Nothing was canceled. This meeting is "${meetingTitle}" (${when}), but the confirmation showed "${shownName}" (${shownWhen}).`, {
           canceled: false,
           actual_event: { uuid, name: meetingTitle, when },
-        });
+        }, `Can't cancel ${meetingTitle}`);
       }
 
       const reason: string | undefined = args.reason?.trim() || undefined;
@@ -927,11 +929,11 @@ server.registerTool(
         });
       } catch (err: any) {
         // No HTTP status (timeout, Composio server error): it may have gone through.
-        if (err?.status === undefined) return outcomeUnknownResult("cancellation");
+        if (err?.status === undefined) return outcomeUnknownResult("cancellation", "Cancel not confirmed");
         throw err;
       }
 
-      const body = `<div class="ls-card">${badgeHeader("Meeting cancelled", "bad")}
+      const body = `<div class="ls-card">${badgeHeader("Meeting canceled", "good")}
   <div class="ls-title">${esc(clip(meetingTitle, 40))}</div>
   <div class="ls-sub">${esc(when)}</div>
   ${reason ? `<div class="ls-box wrap">Reason: ${esc(clip(reason, 120))}</div>` : `<div class="ls-foot">Calendly emails the invitees.</div>`}
@@ -946,7 +948,7 @@ server.registerTool(
         _voiceos_glance: glance(body, reason ? 150 : 115),
       });
     },
-    (err) => errorResult(err?.message || "Failed to cancel the meeting.", { canceled: false })
+    (err) => errorResult(err?.message || "Failed to cancel the meeting.", { canceled: false }, "Can't cancel meeting")
   )
 );
 
@@ -989,6 +991,7 @@ server.registerTool(
     } as any,
   },
   withAuth(
+    "Can't create link",
     "Failed to create the scheduling link.",
     async (auth, args) => {
       const user = await getUser(auth);
@@ -1012,7 +1015,7 @@ server.registerTool(
         _voiceos_glance: glance(body, 140),
       });
     },
-    (err) => errorResult(`${err?.message || "Failed to create the scheduling link."}${permissionHint(err, "create scheduling links")}`)
+    (err) => errorResult(`${err?.message || "Failed to create the scheduling link."}${permissionHint(err, "create scheduling links")}`, {}, "Can't create link")
   )
 );
 
@@ -1068,7 +1071,7 @@ server.registerTool(
       "Connect the user's Calendly account through Composio (OAuth2), or confirm it's connected and as whom. Use when the user asks to connect, sign in to or reconnect Calendly, or when another Calendly tool says it isn't connected or the connection expired. If it isn't connected, the card shows a sign-in button for the user to open; nothing in Calendly changes.",
     inputSchema: {} as any,
   },
-  withAuth("Couldn't connect Calendly.", async (auth) => {
+  withAuth("Can't connect Calendly", "Couldn't connect Calendly.", async (auth) => {
     const accounts = await calendlyAccounts(auth);
     const active = accounts.find((a) => String(a.status).toUpperCase() === "ACTIVE");
     if (active) {
@@ -1078,9 +1081,8 @@ server.registerTool(
       const body = `<div class="ls-card">${badgeHeader("Connected", "good")}
   <div class="ls-title">${esc(clip(me.name || "Calendly", 44))}</div>
   <div class="ls-sub">${esc(clip(me.email || "", 52))}</div>
-  <div class="ls-foot">Connected through Composio</div>
 </div>`;
-      return textResult({ connected: true, name: me.name, email: me.email, timezone: me.timezone, _voiceos_glance: glance(body, 130) });
+      return textResult({ connected: true, name: me.name, email: me.email, timezone: me.timezone, _voiceos_glance: glance(body, 110) });
     }
 
     const reconnecting = accounts.length > 0;
@@ -1112,7 +1114,7 @@ server.registerTool(
     description: "Say whether Calendly is connected, and if not, why. Use when the user asks if Calendly is connected or working. Never starts a sign-in.",
     inputSchema: {} as any,
   },
-  withAuth("Couldn't check the Calendly connection.", async (auth) => {
+  withAuth("Can't check connection", "Couldn't check the Calendly connection.", async (auth) => {
     const status = statusOf(await calendlyAccounts(auth));
     const message = STATUS_MESSAGE[status];
     const connected = status === "ACTIVE";
@@ -1131,6 +1133,7 @@ server.registerTool(
     inputSchema: {} as any,
   },
   withAuth(
+    "Can't disconnect Calendly",
     "Couldn't disconnect Calendly.",
     async (auth) => {
       const accounts = await calendlyAccounts(auth);
@@ -1145,7 +1148,7 @@ server.registerTool(
           await composio(auth, "DELETE", `/connected_accounts/${encodeURIComponent(a.id)}`);
         }
       } catch (err: any) {
-        if (err?.status === undefined) return outcomeUnknownResult("disconnect");
+        if (err?.status === undefined) return outcomeUnknownResult("disconnect", "Disconnect not confirmed");
         throw err;
       }
       cachedAccount = null;

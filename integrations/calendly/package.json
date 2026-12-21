@@ -1,6 +1,6 @@
 {
   "name": "calendly",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "private": true,
   "description": "See your Calendly meetings, event types and invitees, cancel meetings and share booking links by voice, through Composio (OAuth2).",
   "type": "module",

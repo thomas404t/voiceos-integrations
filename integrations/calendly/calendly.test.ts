@@ -198,11 +198,11 @@ describe("contract (no credentials)", () => {
     }
   });
 
-  test("version 2.1.0 everywhere: manifest, package.json and the MCP server", async () => {
-    expect(manifest.version).toBe("2.1.0");
-    expect(pkg.version).toBe("2.1.0");
+  test("version 2.1.1 everywhere: manifest, package.json and the MCP server", async () => {
+    expect(manifest.version).toBe("2.1.1");
+    expect(pkg.version).toBe("2.1.1");
     const client = await startServer({});
-    expect(client.getServerVersion()?.version).toBe("2.1.0");
+    expect(client.getServerVersion()?.version).toBe("2.1.1");
   }, TIMEOUT);
 
   test("only cancel_event and disconnect_account confirm, with native cards that have Cancel", () => {
@@ -610,7 +610,7 @@ describe("fake Calendly API (no credentials)", () => {
     const payload = await call(client, "get_invitee", { event_uuid: "evt-1" });
     expect(payload.invitee.canceled_by).toBe("Sarah Kim");
     expect(payload.from_invitee).toEqual({ source: UNTRUSTED, cancellation_reason: "Sick" });
-    expect(cardHtml(payload)).toContain("Cancelled");
+    expect(cardHtml(payload)).toContain("Canceled");
   }, TIMEOUT);
 
   // --- cancel_event ---
@@ -618,7 +618,7 @@ describe("fake Calendly API (no credentials)", () => {
     const payload = await callError(client, "cancel_event", { ...CANCEL_ARGS, event_name: "Lunch with Bob" });
     expect(payload.canceled).toBe(false);
     expect(payload.actual_event).toEqual({ uuid: "evt-1", name: SARAH.name, when: FUTURE_WHEN });
-    expect(payload.message).toContain("Nothing was cancelled");
+    expect(payload.message).toContain("Nothing was canceled");
     expect(sent(CANCEL_POST)).toHaveLength(0);
   }, TIMEOUT);
 
@@ -632,7 +632,8 @@ describe("fake Calendly API (no credentials)", () => {
   test("cancel_event refuses a meeting that's already cancelled", async () => {
     routes["GET /scheduled_events/evt-1"] = () => Response.json({ resource: { ...SARAH, status: "canceled" } });
     const payload = await callError(client, "cancel_event", CANCEL_ARGS);
-    expect(payload.message).toContain("already cancelled");
+    expect(payload.message).toContain("already canceled");
+    expect(cardHtml(payload)).toContain(`Can&#39;t cancel ${SARAH.name}`);
     expect(sent(CANCEL_POST)).toHaveLength(0);
   }, TIMEOUT);
 
@@ -641,6 +642,7 @@ describe("fake Calendly API (no credentials)", () => {
     expect(payload).toMatchObject({ canceled: true, uuid: "evt-1", name: SARAH.name, when: FUTURE_WHEN, reason: "Conflict" });
     expect(sent(CANCEL_POST)[0].body).toEqual({ reason: "Conflict" });
     expect(cardHtml(payload)).toContain(SARAH.name);
+    expect(cardHtml(payload)).toContain('<span class="ls-badge good">Meeting canceled</span>');
   }, TIMEOUT);
 
   test("cancel_event accepts the card's time with other spacing or case, or as the same instant", async () => {
@@ -835,6 +837,8 @@ describe("fake Calendly API (no credentials)", () => {
     const payload = await call(client, "connect_account");
     expect(payload).toMatchObject({ connected: true, name: "Thomas Lee", email: "me@example.com", timezone: TZ });
     expect(composioCall("POST /connected_accounts/link")).toHaveLength(0);
+    expect(cardHtml(payload)).toContain("Thomas Lee");
+    expect(cardHtml(payload)).not.toContain("Composio");
   }, TIMEOUT);
 
   test("connect_account gives a sign-in link through the auth config used before, on the card only", async () => {

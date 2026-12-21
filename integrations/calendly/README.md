@@ -1,4 +1,4 @@
-# Calendly integration — 2.1.0
+# Calendly integration — 2.1.1
 
 See your Calendly meetings, event types and invitees, cancel meetings, and share
 single-use booking links by voice.
