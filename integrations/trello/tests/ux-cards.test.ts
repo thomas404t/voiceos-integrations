@@ -96,11 +96,11 @@ const STATES: [string, () => Promise<any>][] = [
     t.cards.push({ ...t.cards[1], id: id("c", 99), name: "Write docs v2" });
     return run(t, "get_card", { card: "docs" });
   }],
-  ["create_card", () => run(makeTrello(), "create_card", { assign: "nobody", list_id: L_TODO, list_name: "To Do", board_name: "Launch", name: "Ship v1", due: "2026-11-24" })],
+  ["create_card", () => run(makeTrello(), "create_card", { list_id: L_TODO, list_name: "To Do", board_name: "Launch", name: "Ship v1", due: "2026-11-24", due_label: "Tue, Nov 24" })],
   ["create_card unknown", () => {
     const t = makeTrello();
     t.failures.set("TRELLO_ADD_CARDS", timeout());
-    return run(t, "create_card", { assign: "nobody", list_id: L_TODO, list_name: "To Do", board_name: "Launch", name: "Ship v1" });
+    return run(t, "create_card", { list_id: L_TODO, list_name: "To Do", board_name: "Launch", name: "Ship v1" });
   }],
   ["update_card", () => run(makeTrello(), "update_card", { card_id: C_DOCS, card_name: "Write docs", new_name: "Write the docs" })],
   ["update_card no-op", () => run(makeTrello(), "update_card", { card_id: C_DOCS, card_name: "Write docs", new_name: "Write docs" })],
@@ -227,12 +227,23 @@ test("due badges: Overdue is red, Today is accent, Tomorrow neutral, Done green,
 
 // ---------------------------------------------------------------- errors and the connection
 
-test("a reconnect error carries a Connect Trello row that opens the sign-in link", async () => {
+// Fixed: the link was a list row ("Connect Trello / Opens sign-in in your browser"), not a button.
+test("a reconnect error carries a Connect Trello button that opens the sign-in link", async () => {
   const t = makeTrello();
   t.failures.set("TRELLO_GET_MEMBERS_BOARDS_BY_ID_MEMBER", noConnection());
   const card = parse((await run(t, "list_cards", { board: "Launch" }, signInApi().request)).html);
-  expect(card.rows.find((row) => row.title === "Connect Trello")?.badge).toBe("Not connected");
-  expect(card.rows.map((row) => [row.title, row.href])).toEqual([["Connect Trello", LINK]]);
+  expect(card.trailing).toBe("Not connected");
+  expect(card.rows).toEqual([]);
+  expect(card.notes).toEqual(["Trello isn't connected yet. Approve access in your browser, then ask again."]);
+  expect(/<a class="k-btn" href="([^"]*)" data-k-link[^>]*>Connect Trello<\/a>/.exec(card.body)?.[1]).toBe(LINK);
+});
+
+test("connect_account: one line of text over a Connect Trello button", async () => {
+  const r = await run(makeTrello(), "connect_account", {}, signInApi().request);
+  const card = parse(r.html);
+  expect(card.notes).toEqual(["Approve access in your browser, then ask again."]);
+  expect(card.body).toContain(`<a class="k-btn" href="${LINK}" data-k-link`);
+  expect(r.message).toBe("Click Connect Trello on the card, approve access in your browser, then ask again.");
 });
 
 test("an unconfirmed write says so in the header, not 'Didn't work'", async () => {
@@ -266,7 +277,7 @@ test("add_comment: the result isn't dominated by an Overdue badge", async () => 
 // Fixed: on every write confirmation the location ("Launch · To Do") is the
 // bold headline and the card the user acted on is a row under it.
 test("create_card: the created card's name is the headline, not its location", async () => {
-  const r = await run(makeTrello(), "create_card", { assign: "nobody", list_id: L_TODO, list_name: "To Do", board_name: "Launch", name: "Ship v1" });
+  const r = await run(makeTrello(), "create_card", { list_id: L_TODO, list_name: "To Do", board_name: "Launch", name: "Ship v1" });
   expect(parse(r.html).subtitle).toContain("Ship v1");
 });
 
@@ -327,7 +338,7 @@ test("list_cards: the error card uses the same title as the result card", async 
 // "list id"/"card id", "Use its id instead", raw "Composio HTTP 500".
 test("error cards never show raw ids, id jargon or HTTP codes", async () => {
   const notes: string[] = [];
-  notes.push(...parse((await run(makeTrello(), "create_card", { assign: "nobody", list_id: id("a", 999), list_name: "To Do", board_name: "Launch", name: "X" })).html).notes);
+  notes.push(...parse((await run(makeTrello(), "create_card", { list_id: id("a", 999), list_name: "To Do", board_name: "Launch", name: "X" })).html).notes);
   notes.push(...parse((await run(makeTrello(), "update_card", { card_id: C_LOGIN, card_name: "Write docs", new_name: "X" })).html).notes);
   const dupes = makeTrello();
   dupes.boards.push({ ...dupes.boards[0], id: id("b", 9), shortLink: "Dupe1234", url: "https://trello.com/b/Dupe1234/launch" });
@@ -356,7 +367,7 @@ test("update_card: a rename shows the old name too", async () => {
 
 test("titles are parallel across the three create tools", async () => {
   const titles = [
-    parse((await run(makeTrello(), "create_card", { assign: "nobody", board_name: "Launch", list_name: "To Do", name: "X" })).html).title,
+    parse((await run(makeTrello(), "create_card", { board_name: "Launch", list_name: "To Do", name: "X" })).html).title,
     parse((await run(makeTrello(), "create_list", { board_name: "Launch", name: "Review" })).html).title,
     parse((await run(makeTrello(), "create_board", { name: "Wedding" })).html).title,
   ];

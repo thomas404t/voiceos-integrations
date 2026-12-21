@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "com.voiceos.generated.trello-composio",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "name": "Trello",
   "summary": "Read and create Trello cards, comment on them, and add lists and boards by voice.",
   "description": "VoiceOS integration for Trello, connected through Composio: connect or disconnect Trello by voice. List the cards in a list or on a board, and open a card's description, checklists and comments. Create cards, rename them or change their description and due date, comment on them, and create lists and boards. Every change shows a confirmation card first, with Cancel.",
@@ -111,20 +111,22 @@
             "type": "string",
             "description": "Due date in the user's local time: YYYY-MM-DD, or YYYY-MM-DDTHH:MM in 24-hour time (3 PM is T15:00). Work out \"Friday\" from `today` in a Trello result. Leave out for none"
           },
+          "due_label": {
+            "type": "string",
+            "description": "Required with due: how the confirmation card shows it: \"Wed, Dec 30\" for a date, \"Wed, Dec 30, 2:00 PM\" with a time, the year added when it isn't this year (\"Fri, Jan 8, 2027\"), \"Removed\" when due is \"none\". Re-checked against due"
+          },
           "assign": {
             "type": "string",
             "enum": [
-              "me",
-              "nobody"
+              "me"
             ],
-            "description": "\"me\" when the card is for the user (\"remind me\", \"my to-do\"), \"nobody\" when it's for someone else or the team"
+            "description": "\"me\" when the card is for the user (\"remind me\", \"my to-do\"). Leave out when it's for someone else or the team"
           }
         },
         "required": [
           "board_name",
           "list_name",
-          "name",
-          "assign"
+          "name"
         ],
         "additionalProperties": false
       },
@@ -172,23 +174,22 @@
                   "multiline": true
                 },
                 {
-                  "type": "textField",
-                  "bind": "{{due}}",
-                  "label": "Due (your local time)",
-                  "placeholder": "Optional, like 2026-11-20 or 2026-11-20T15:00"
+                  "type": "keyValue",
+                  "visibleIf": "{{due_label}}",
+                  "rows": [
+                    {
+                      "label": "Due",
+                      "value": "{{due_label}}"
+                    }
+                  ]
                 },
                 {
-                  "type": "select",
-                  "bind": "{{assign}}",
-                  "label": "Assign to",
-                  "options": [
+                  "type": "keyValue",
+                  "visibleIf": "{{assign}}",
+                  "rows": [
                     {
-                      "label": "Me",
-                      "value": "me"
-                    },
-                    {
-                      "label": "No one",
-                      "value": "nobody"
+                      "label": "Assign to",
+                      "value": "You"
                     }
                   ]
                 }
@@ -234,11 +235,20 @@
           },
           "description": {
             "type": "string",
-            "description": "The whole new description: it replaces the old one, so to add a line, pass the old text plus the line. \"none\" clears it. Leave out to keep it"
+            "description": "The whole new description: it replaces the old one, so to add a line, pass the old text plus the line. Leave out to keep it"
+          },
+          "clear_description": {
+            "type": "boolean",
+            "const": true,
+            "description": "true only when the user asks to clear or remove the description. Leave out otherwise"
           },
           "due": {
             "type": "string",
             "description": "New due date in local time: YYYY-MM-DD (keeps the card's current time of day), YYYY-MM-DDTHH:MM in 24-hour time, or \"none\" to clear it. Leave out to keep it"
+          },
+          "due_label": {
+            "type": "string",
+            "description": "Required with due: how the confirmation card shows it: \"Wed, Dec 30\" for a date, \"Wed, Dec 30, 2:00 PM\" with a time, the year added when it isn't this year (\"Fri, Jan 8, 2027\"), \"Removed\" when due is \"none\". Re-checked against due"
           }
         },
         "required": [
@@ -279,14 +289,28 @@
                   "type": "textField",
                   "bind": "{{description}}",
                   "label": "New description (replaces the current one)",
-                  "placeholder": "Keep the current description, or type none to clear it",
+                  "placeholder": "Keep the current description",
                   "multiline": true
                 },
                 {
-                  "type": "textField",
-                  "bind": "{{due}}",
-                  "label": "Due (your local time)",
-                  "placeholder": "Keep the current date, or type none to clear it"
+                  "type": "keyValue",
+                  "visibleIf": "{{clear_description}}",
+                  "rows": [
+                    {
+                      "label": "Description",
+                      "value": "Will be cleared"
+                    }
+                  ]
+                },
+                {
+                  "type": "keyValue",
+                  "visibleIf": "{{due_label}}",
+                  "rows": [
+                    {
+                      "label": "Due",
+                      "value": "{{due_label}}"
+                    }
+                  ]
                 }
               ]
             }

@@ -34,6 +34,8 @@ const muted = (text: string) => ({ type: "text", text, color: "muted" });
 const warning = (text: string) => ({ type: "text", text, color: "danger" });
 /** A labeled input: VoiceOS hides the placeholder once the field has a value, so the label says what it is. */
 const field = (bind: string, label: string, placeholder: string, extra: object = {}) => ({ type: "textField", bind: `{{${bind}}}`, label, placeholder, ...extra });
+/** A read-only row, drawn only when the model passed `arg`. */
+const shown = (arg: string, label: string, value = `{{${arg}}}`) => ({ type: "keyValue", visibleIf: `{{${arg}}}`, rows: [{ label, value }] });
 const column = (...children: object[]) => ({ type: "stack", direction: "vertical", gap: "md", children });
 /** Two lines that belong together (a label line over its value). */
 const pair = (...children: object[]) => ({ type: "stack", direction: "vertical", gap: "xs", children });
@@ -51,13 +53,8 @@ export const CONFIRMATIONS: Record<string, object> = {
       pair(caption("In"), subtitle("{{list_name}} · {{board_name}}")),
       field("name", "Name", "Card name", { required: true }),
       field("description", "Description", "Optional", { multiline: true }),
-      field("due", "Due (your local time)", "Optional, like 2026-11-20 or 2026-11-20T15:00"),
-      {
-        type: "select",
-        bind: "{{assign}}",
-        label: "Assign to",
-        options: [{ label: "Me", value: "me" }, { label: "No one", value: "nobody" }],
-      },
+      shown("due_label", "Due"),
+      shown("assign", "Assign to", "You"),
     ],
     "Create card",
   ),
@@ -67,8 +64,9 @@ export const CONFIRMATIONS: Record<string, object> = {
       title("{{card_name}}"),
       muted("Blank fields stay as they are."),
       field("new_name", "New name", "Keep the current name"),
-      field("description", "New description (replaces the current one)", "Keep the current description, or type none to clear it", { multiline: true }),
-      field("due", "Due (your local time)", "Keep the current date, or type none to clear it"),
+      field("description", "New description (replaces the current one)", "Keep the current description", { multiline: true }),
+      shown("clear_description", "Description", "Will be cleared"),
+      shown("due_label", "Due"),
     ],
     "Save changes",
   ),

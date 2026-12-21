@@ -42,6 +42,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import {
+  esc,
   renderWidget,
   vBadges,
   vEmpty,
@@ -56,7 +57,7 @@ import {
   type Tone,
 } from "./widgetKit.ts";
 
-export const VERSION = "1.1.0";
+export const VERSION = "1.1.1";
 const ACCENT = "#0C66E4"; // Trello blue
 
 // ============================================================================
@@ -879,6 +880,24 @@ function shortDue(iso: string, tz: string, now: Date): string {
   return formatWhen(iso, tz, now, !(t && t.h === 12 && t.mi === 0));
 }
 
+/**
+ * The confirmation card shows `label` read-only (it can't format a date), so it must say what `due` sets:
+ * the date for a bare date, date and time for a time (the zone may be left out), "Removed" for a clear.
+ */
+export function checkDueLabel(input: string | undefined, label: string | undefined, tz: string, now: Date): void {
+  const due = parseDue(input, tz);
+  if (due === undefined && !label?.trim()) return;
+  if (due === undefined) throw new UserError("due_label was given without due. Pass both, or neither.");
+  const timed = /[T ]\d/.test(input!.trim());
+  const want = due === null ? "Removed" : formatWhen(due, tz, now, timed);
+  const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+  if ([want, timed ? want.replace(/\s\S+$/, "") : want].some((w) => norm(w) === norm(label ?? ""))) return;
+  throw new UserError(
+    `due_label must show the due date the card will set: pass due_label "${want}" with due "${input!.trim()}".`,
+    "The card didn't show the due date that would be set, so nothing changed. Ask again.",
+  );
+}
+
 /** "today", "tomorrow", "yesterday", "in 3 days", "2 days ago". */
 export function relativeDay(iso: string, tz: string, now: Date): string | undefined {
   if (!validTime(iso)) return undefined;
@@ -951,14 +970,11 @@ export function doneCard(title: string, cardName: string, pairs: (Pair | false |
   return render([vHeader({ title, subtitle: cardName }), shown.length ? vKeyValue(shown) : undefined, note ? vNote(note) : undefined]);
 }
 
-/** An error or account card: a colored status, the message, and an optional sign-in link. */
+/** An error or account card: a colored status, the message, and an optional sign-in button. */
 export function messageCard(title: string, status: { text: string; tone: Tone }, message: string, link?: { title: string; url: string }) {
   if (link) {
-    return render([
-      vHeader({ title }),
-      vNote(message),
-      vList([{ title: link.title, subtitle: "Opens sign-in in your browser", badge: status, href: link.url }]),
-    ]);
+    const button = `<a class="k-btn" href="${esc(link.url)}" data-k-link style="display:inline-flex;align-items:center;height:32px;padding:0 16px;border-radius:999px;background:var(--accent);color:#fff;font-size:13px;font-weight:600;text-decoration:none">${esc(link.title)}</a>`;
+    return render([vHeader({ title, trailing: status.text }), vNote(message), { html: button, h: 32 }]);
   }
   return render([vHeader({ title }), vBadges([status]), vNote(message)]);
 }
@@ -986,7 +1002,7 @@ export function plainText(md: string): string {
 
 // ============================================================================
 // 7. Account: connect / status / disconnect
-// The user links Trello from the "Connect Trello" row on a card (Composio
+// The user links Trello from the "Connect Trello" button on a card (Composio
 // managed auth). The account is a "connected account" for this install's
 // user_id and toolkit "trello", and tools only work while it is ACTIVE.
 // ============================================================================
@@ -1121,7 +1137,7 @@ export async function describeError(
     const why = status === "NONE" || status === "INITIATED" || status === "INITIALIZING" ? "Trello isn't connected yet."
       : status === "EXPIRED" ? "The Trello connection has expired."
       : "Trello access was revoked or stopped working.";
-    if (url) return { error: `${why} The card has a Connect Trello link; ask the user to open it, then try again.`, card: `${why} Open Connect Trello below, then ask again.`, reconnect: true, connect_url: url };
+    if (url) return { error: `${why} The card has a Connect Trello link; ask the user to open it, then try again.`, card: `${why} Approve access in your browser, then ask again.`, reconnect: true, connect_url: url };
     return { error: `${why} Call connect_account to get a sign-in link.`, card: `${why} Say "connect Trello" to sign in.`, reconnect: true };
   }
   if (err instanceof ComposioError && err.source === "composio") {
@@ -1178,6 +1194,7 @@ const cardRef = {
   card_id: z.string().describe("The card's id, from list_cards or get_card"),
   card_name: z.string().describe("The card's exact current name, from the same result. Shown on the confirmation card and re-checked before anything changes"),
 };
+const DUE_LABEL = z.string().optional().describe("Required with due: how the confirmation card shows it: \"Wed, Dec 30\" for a date, \"Wed, Dec 30, 2:00 PM\" with a time, the year added when it isn't this year (\"Fri, Jan 8, 2027\"), \"Removed\" when due is \"none\". Re-checked against due");
 
 const tooLong = (what: string, text: string | undefined) => {
   if (text && text.length > TEXT_LIMIT) {
@@ -1473,15 +1490,17 @@ export function createServer(deps: ServerDeps): McpServer {
         name: z.string().min(1).describe("The card's name"),
         description: z.string().optional().describe("The card's description. Leave out unless the user gave one"),
         due: z.string().optional().describe("Due date in the user's local time: YYYY-MM-DD, or YYYY-MM-DDTHH:MM in 24-hour time (3 PM is T15:00). Work out \"Friday\" from `today` in a Trello result. Leave out for none"),
-        assign: z.enum(["me", "nobody"]).describe("\"me\" when the card is for the user (\"remind me\", \"my to-do\"), \"nobody\" when it's for someone else or the team"),
+        due_label: DUE_LABEL,
+        assign: z.enum(["me"]).optional().describe("\"me\" when the card is for the user (\"remind me\", \"my to-do\"). Leave out when it's for someone else or the team"),
       } as any,
     },
-    guarded("create_card", TITLE.create_card, async (args: { board_name: string; list_name: string; list_id?: string; name: string; description?: string; due?: string; assign: "me" | "nobody" }) => {
+    guarded("create_card", TITLE.create_card, async (args: { board_name: string; list_name: string; list_id?: string; name: string; description?: string; due?: string; due_label?: string; assign?: "me" }) => {
       const v = view();
       const name = args.name?.trim();
       if (!name) throw new UserError("The card needs a name.");
       tooLong("card name", name);
       tooLong("description", args.description);
+      checkDueLabel(args.due, args.due_label, tz, v.now);
       const due = parseDue(args.due, tz);
       const [boards, me] = await Promise.all([trello.boards(), args.assign === "me" ? trello.me() : Promise.resolve(undefined)]);
       const { board, list } = approvedList(boards, args.board_name, args.list_name, args.list_id);
@@ -1510,23 +1529,26 @@ export function createServer(deps: ServerDeps): McpServer {
       inputSchema: {
         ...cardRef,
         new_name: z.string().optional().describe("The new name. Leave out to keep it"),
-        description: z.string().optional().describe("The whole new description: it replaces the old one, so to add a line, pass the old text plus the line. \"none\" clears it. Leave out to keep it"),
+        description: z.string().optional().describe("The whole new description: it replaces the old one, so to add a line, pass the old text plus the line. Leave out to keep it"),
+        clear_description: z.literal(true).optional().describe("true only when the user asks to clear or remove the description. Leave out otherwise"),
         due: z.string().optional().describe("New due date in local time: YYYY-MM-DD (keeps the card's current time of day), YYYY-MM-DDTHH:MM in 24-hour time, or \"none\" to clear it. Leave out to keep it"),
+        due_label: DUE_LABEL,
       } as any,
     },
-    guarded("update_card", TITLE.update_card, async (args: { card_id: string; card_name: string; new_name?: string; description?: string; due?: string }) => {
+    guarded("update_card", TITLE.update_card, async (args: { card_id: string; card_name: string; new_name?: string; description?: string; clear_description?: true; due?: string; due_label?: string }) => {
       const v = view();
-      parseDue(args.due, tz); // a bad date fails before any lookup
+      checkDueLabel(args.due, args.due_label, tz, v.now); // a bad date fails before any lookup
       tooLong("card name", args.new_name);
       tooLong("description", args.description);
       const wantsName = !!args.new_name?.trim();
       const wantsDesc = !!args.description?.trim();
-      if (!wantsName && !wantsDesc && !args.due?.trim()) throw new UserError("Nothing to change: give a new name, description or due date.");
+      if (wantsDesc && args.clear_description) throw new UserError("Pass a new description or clear_description, not both.");
+      if (!wantsName && !wantsDesc && !args.clear_description && !args.due?.trim()) throw new UserError("Nothing to change: give a new name, description or due date.");
       const before = await trello.verifiedCard(args.card_id, args.card_name);
       const due = parseDue(args.due, tz, before.due);
       const fields: Record<string, string> = {};
       if (wantsName && args.new_name!.trim() !== before.name) fields.name = args.new_name!.trim();
-      if (wantsDesc) fields.desc = /^none$/i.test(args.description!.trim()) ? "" : args.description!.trim();
+      if (wantsDesc || args.clear_description) fields.desc = wantsDesc ? args.description!.trim() : "";
       if (due !== undefined) fields.due = due ?? "null";
       const where = whereOf(before, before.board?.name ? undefined : await trello.boards());
       if (!Object.keys(fields).length) {
@@ -1697,9 +1719,9 @@ export function createServer(deps: ServerDeps): McpServer {
       }
       trello.forgetMe();
       const url = await connectUrl(deps.request, deps.userId, list);
-      const message = `${why}Open Connect Trello on this card, approve access in your browser, then ask again.`;
+      const message = `${why}Click Connect Trello on the card, approve access in your browser, then ask again.`;
       // The link goes on the card only: it binds whoever opens it to this install's Trello user.
-      return { connected: false, message, _voiceos_glance: accountCard(false, message, url) };
+      return { connected: false, message, _voiceos_glance: accountCard(false, `${why}Approve access in your browser, then ask again.`, url) };
     }),
   );
 

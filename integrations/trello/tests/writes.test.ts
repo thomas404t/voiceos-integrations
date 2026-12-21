@@ -9,8 +9,8 @@ const timeout = () => new DOMException("The operation timed out.", "TimeoutError
 test("create_card: creates the card in the approved list, due at noon local time for a bare date", async () => {
   const t = makeTrello();
   const { call } = await connect(t.execute);
-  const r = await call("create_card", { assign: "nobody",
-    list_id: L_TODO, list_name: "To Do", board_name: "Launch", name: "Ship v1", description: "Tag the release", due: "2026-11-24",
+  const r = await call("create_card", { 
+    list_id: L_TODO, list_name: "To Do", board_name: "Launch", name: "Ship v1", description: "Tag the release", due: "2026-11-24", due_label: "Tue, Nov 24",
   });
   expect(r.isError).toBe(false);
   expect(r.card).toMatchObject({ name: "Ship v1", board: "Launch", list: "To Do", due: "2026-11-24T18:00:00.000Z" });
@@ -21,7 +21,7 @@ test("create_card: creates the card in the approved list, due at noon local time
 test("create_card: refuses when the list id isn't the list the card showed, and creates nothing", async () => {
   const t = makeTrello();
   const { call } = await connect(t.execute);
-  const r = await call("create_card", { assign: "nobody", list_id: L_DONE, list_name: "To Do", board_name: "Launch", name: "Ship v1" });
+  const r = await call("create_card", { list_id: L_DONE, list_name: "To Do", board_name: "Launch", name: "Ship v1" });
   expect(r.isError).toBe(true);
   expect(r.error).toContain('"Done" on "Launch", not "To Do"');
   expect(t.writes()).toEqual([]);
@@ -30,7 +30,7 @@ test("create_card: refuses when the list id isn't the list the card showed, and 
 test("create_card: a due date it can't read is refused before anything is created", async () => {
   const t = makeTrello();
   const { call } = await connect(t.execute);
-  const r = await call("create_card", { assign: "nobody", list_id: L_TODO, list_name: "To Do", board_name: "Launch", name: "X", due: "next Friday" });
+  const r = await call("create_card", { list_id: L_TODO, list_name: "To Do", board_name: "Launch", name: "X", due: "next Friday" });
   expect(r.isError).toBe(true);
   expect(r.error).toContain("YYYY-MM-DD");
   expect(t.writes()).toEqual([]);
@@ -40,7 +40,7 @@ test("create_card: a timeout on the write says the outcome is unknown, not faile
   const t = makeTrello();
   t.failures.set("TRELLO_ADD_CARDS", timeout());
   const { call } = await connect(t.execute);
-  const r = await call("create_card", { assign: "nobody", list_id: L_TODO, list_name: "To Do", board_name: "Launch", name: "Ship v1" });
+  const r = await call("create_card", { list_id: L_TODO, list_name: "To Do", board_name: "Launch", name: "Ship v1" });
   expect(r.isError).toBe(true);
   expect(r.outcome).toBe("unknown");
   expect(r.error).toContain("may or may not have gone through");
@@ -51,7 +51,7 @@ test("create_card: a timeout before the write is an ordinary failure", async () 
   const t = makeTrello();
   t.failures.set("TRELLO_GET_MEMBERS_BOARDS_BY_ID_MEMBER", timeout());
   const { call } = await connect(t.execute);
-  const r = await call("create_card", { assign: "nobody", list_id: L_TODO, list_name: "To Do", board_name: "Launch", name: "Ship v1" });
+  const r = await call("create_card", { list_id: L_TODO, list_name: "To Do", board_name: "Launch", name: "Ship v1" });
   expect(r.outcome).toBeUndefined();
   expect(r.error).toContain("took too long");
   expect(t.writes()).toEqual([]);
@@ -61,7 +61,7 @@ test("a Trello refusal on a write is a failure, not an unknown outcome", async (
   const t = makeTrello();
   t.failures.set("TRELLO_ADD_CARDS", new ComposioError("unauthorized permission requested", "tool", 401));
   const { call } = await connect(t.execute);
-  const r = await call("create_card", { assign: "nobody", list_id: L_TODO, list_name: "To Do", board_name: "Launch", name: "Ship v1" });
+  const r = await call("create_card", { list_id: L_TODO, list_name: "To Do", board_name: "Launch", name: "Ship v1" });
   expect(r.outcome).toBeUndefined();
   expect(r.reconnect).toBe(false);
   expect(r.error).toContain("doesn't have permission");
@@ -88,7 +88,7 @@ for (const [tool, extra] of [
 test("update_card: only the given fields change; \"none\" clears the due date", async () => {
   const t = makeTrello();
   const { call } = await connect(t.execute);
-  const r = await call("update_card", { card_id: C_DOCS, card_name: "write docs", new_name: "Write the docs", due: "none" });
+  const r = await call("update_card", { card_id: C_DOCS, card_name: "write docs", new_name: "Write the docs", due: "none", due_label: "Removed" });
   expect(r.changed).toEqual(["name", "due date removed"]);
   expect(t.calls.at(-1)?.args).toEqual({ idCard: C_DOCS, name: "Write the docs", due: "null" });
   expect(t.cards.find((c) => c.id === C_DOCS)).toMatchObject({ name: "Write the docs", due: null, desc: "" });
@@ -103,10 +103,35 @@ test("update_card: blank fields (as a cleared confirmation field sends them) cha
   expect(t.writes()).toEqual([]);
 });
 
+test("update_card: only clear_description clears the description; \"none\" is just text", async () => {
+  const t = makeTrello();
+  t.cards.find((c) => c.id === C_DOCS)!.desc = "Old text";
+  const { call, client } = await connect(t.execute);
+  expect((await call("update_card", { card_id: C_DOCS, card_name: "Write docs", description: "x", clear_description: true })).error).toContain("not both");
+  expect((await client.callTool({ name: "update_card", arguments: { card_id: C_DOCS, card_name: "Write docs", clear_description: false } })).isError).toBe(true);
+  expect(t.writes()).toEqual([]);
+  expect((await call("update_card", { card_id: C_DOCS, card_name: "Write docs", description: "none" })).changed).toEqual(["description"]);
+  expect(t.cards.find((c) => c.id === C_DOCS)!.desc).toBe("none");
+  expect((await call("update_card", { card_id: C_DOCS, card_name: "Write docs", clear_description: true })).changed).toEqual(["description cleared"]);
+  expect(t.cards.find((c) => c.id === C_DOCS)!.desc).toBe("");
+});
+
+test("due_label: required with due, must match it (zone optional), and refused before anything is read", async () => {
+  const t = makeTrello();
+  const { call } = await connect(t.execute);
+  const card = { card_id: C_DOCS, card_name: "Write docs" };
+  expect((await call("update_card", { ...card, due: "2026-11-24" })).error).toContain('due_label "Tue, Nov 24"');
+  expect((await call("update_card", { ...card, due: "2026-11-24T17:30", due_label: "Tue, Nov 24" })).error).toContain('"Tue, Nov 24, 5:30 PM CST"');
+  expect((await call("update_card", { ...card, new_name: "X", due_label: "Tue, Nov 24" })).error).toContain("without due");
+  expect((await call("create_card", { list_id: L_TODO, list_name: "To Do", board_name: "Launch", name: "X", due: "2026-11-25", due_label: "Tue, Nov 24" })).isError).toBe(true);
+  expect(t.calls).toEqual([]);
+  expect((await call("update_card", { ...card, due: "2026-11-24T17:30", due_label: "Tue, Nov 24, 5:30 PM CST" })).changed).toEqual(["due date"]);
+});
+
 test("update_card: a time is read as local time", async () => {
   const t = makeTrello();
   const { call } = await connect(t.execute);
-  await call("update_card", { card_id: C_DOCS, card_name: "Write docs", due: "2026-11-24T17:30" });
+  await call("update_card", { card_id: C_DOCS, card_name: "Write docs", due: "2026-11-24T17:30", due_label: "Tue, Nov 24, 5:30 PM" });
   expect(t.calls.at(-1)?.args.due).toBe("2026-11-24T23:30:00.000Z");
 });
 
@@ -165,7 +190,7 @@ test("create_board: creates the board and reports the lists Trello gave it", asy
   expect(r.html).toContain("To Do · Doing · Done");
 
   // The new board can take a card straight away.
-  const card = await call("create_card", { assign: "nobody", board_name: "Wedding", list_name: "To Do", name: "Book venue" });
+  const card = await call("create_card", { board_name: "Wedding", list_name: "To Do", name: "Book venue" });
   expect(card.card).toMatchObject({ board: "Wedding", list: "To Do" });
 });
 

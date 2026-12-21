@@ -21,7 +21,7 @@ A VoiceOS integration for Trello that goes through Composio (Composio-managed si
 
 1. Paste a Composio API key into the integration's Setup page: platform.composio.dev, **Platform** workspace (not For
    You), **API Keys**. Local dev can use `.env` instead (see `.env.example`).
-2. Say "connect Trello". The card shows a **Connect Trello** link; approve access in the browser. The first connect
+2. Say "connect Trello". The card shows a **Connect Trello** button; approve access in the browser. The first connect
    creates the Composio-managed Trello auth config if the project has none.
 3. `bun install && bun test`.
 
@@ -55,7 +55,7 @@ routing instructions stay in each tool's MCP description in `server.ts`.
 
 ## Tests
 
-`bun test` runs 227 tests against an in-memory Trello behind a fake Composio, calling the real server over MCP:
+`bun test` runs 234 tests against an in-memory Trello behind a fake Composio, calling the real server over MCP:
 
 - `reads`, `writes`, `account`, `core`, `manifest`: each tool, the name checks, timeouts, the connect flow, dates
   across DST and time zones, key redaction, and the manifest staying in sync with `server.ts`.
@@ -94,7 +94,7 @@ routing instructions stay in each tool's MCP description in `server.ts`.
 - **Windows** has only been checked by running the Node/tsx path that `run.cmd` falls back to, on macOS.
 - **Icon**: 256×256 on an opaque white background (1.1.0), so the install page's placeholder letter can't show
   through the rounded corners (issues #66, #70). Check the install page after republishing.
-- **Before re-review**: a short spoken pass in VoiceOS, republishing 1.1.0 to the share link (it still serves 1.0.0),
+- **Before re-review**: a short spoken pass in VoiceOS, republishing 1.1.1 to the share link (it still serves 1.0.0),
   and new screenshots in `ui_images/`: each write's confirmation card with Cancel (create card, update card, add
   comment, create list, create board, disconnect) and the Connect card. The screenshots of removed tools
   (`boards.png`, `board.png`, `my-cards.png`, `search.png`, and `did-you-mean-error.png`, a Move card error) were

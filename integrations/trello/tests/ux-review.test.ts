@@ -18,7 +18,7 @@ test("create_card: a same-named list on another board isn't used unless that boa
   const homeDone = id("a", 9);
   t.lists.push({ id: homeDone, idBoard: B_HOME, name: "Done", pos: 2, closed: false });
   const { call } = await connect(t.execute);
-  const r = await call("create_card", { assign: "nobody", board_name: "Launch", list_name: "Done", list_id: homeDone, name: "X" });
+  const r = await call("create_card", { board_name: "Launch", list_name: "Done", list_id: homeDone, name: "X" });
   expect(r.isError).toBe(true);
   expect(t.writes()).toEqual([]);
 });
@@ -54,7 +54,7 @@ test("every card write refused by Trello is flagged isError and never claims suc
   const cases: [string, string, Record<string, unknown>][] = [
     ["update_card", "TRELLO_UPDATE_CARDS_BY_ID_CARD", { card_id: C_DOCS, card_name: "Write docs", new_name: "X" }],
     ["add_comment", "TRELLO_ADD_CARDS_ACTIONS_COMMENTS_BY_ID_CARD", { card_id: C_DOCS, card_name: "Write docs", text: "hi" }],
-    ["create_card", "TRELLO_ADD_CARDS", { assign: "nobody", board_name: "Launch", list_name: "To Do", name: "X" }],
+    ["create_card", "TRELLO_ADD_CARDS", { board_name: "Launch", list_name: "To Do", name: "X" }],
     ["create_list", "TRELLO_ADD_BOARDS_LISTS_BY_ID_BOARD", { board_name: "Launch", name: "Review" }],
     ["create_board", "TRELLO_ADD_BOARDS", { name: "Wedding" }],
   ];
@@ -73,7 +73,7 @@ test("update_card: a timeout on the write is an unknown outcome, not a failure o
   const t = makeTrello();
   t.failures.set("TRELLO_UPDATE_CARDS_BY_ID_CARD", timeout());
   const { call } = await connect(t.execute);
-  const r = await call("update_card", { card_id: C_GROCERIES, card_name: "Groceries", due: "2026-11-20" });
+  const r = await call("update_card", { card_id: C_GROCERIES, card_name: "Groceries", due: "2026-11-20", due_label: "Fri, Nov 20" });
   expect(r).toMatchObject({ isError: true, outcome: "unknown" });
   expect(r.updated).toBeUndefined();
   expect(r.error).toContain("Check Trello before trying again");

@@ -62,14 +62,14 @@ test("\"What's on Launch?\" then \"push the docs deadline to Friday\" then \"rem
 
   // "Push the docs deadline to Friday": the id and exact name come from the last result; the date the model works out.
   c.turn();
-  const pushed = await c.call("update_card", { card_id: docs.id, card_name: docs.name, due: "2026-11-20" });
+  const pushed = await c.call("update_card", { card_id: docs.id, card_name: docs.name, due: "2026-11-20", due_label: "Fri, Nov 20" });
   expect(c.toolCalls()).toBe(1);
   expect(pushed).toMatchObject({ updated: true, changed: ["due date"] });
   expect(pushed.card.due_local).toBe("Fri, Nov 20, 12:00 PM CST");
 
   // "Remove the due date" (that card): the pronoun resolves to the card in the last result.
   c.turn();
-  const cleared = await c.call("update_card", { card_id: pushed.card.id, card_name: pushed.card.name, due: "none" });
+  const cleared = await c.call("update_card", { card_id: pushed.card.id, card_name: pushed.card.name, due: "none", due_label: "Removed" });
   expect(cleared.changed).toEqual(["due date removed"]);
   expect(cleared.card).toMatchObject({ due: null, due_status: "none" });
 });
@@ -79,7 +79,7 @@ test("\"Add 'call the printer' to my Launch board\": list_cards for its lists, t
   c.turn();
   const board = await c.call("list_cards", { board: "Launch" });
   const firstList = board.lists[0];
-  const r = await c.call("create_card", { assign: "nobody", list_id: firstList.id, list_name: firstList.name, board_name: board.board.name, name: "Call the printer" });
+  const r = await c.call("create_card", { list_id: firstList.id, list_name: firstList.name, board_name: board.board.name, name: "Call the printer" });
   expect(c.toolCalls()).toBe(2);
   // Enough to say "Added Call the printer to To Do on Launch".
   expect(r).toMatchObject({ created: true, card: { name: "Call the printer", board: "Launch", list: "To Do", due_status: "none" } });
@@ -89,7 +89,7 @@ test("\"Make a card for tomorrow at 3 to email Dana\" on Home: the result says w
   const c = await conversation();
   c.turn();
   const home = await c.call("list_cards", { board: "Home" });
-  const r = await c.call("create_card", { assign: "nobody", list_id: home.lists[0].id, list_name: home.lists[0].name, board_name: home.board.name, name: "Email Dana", due: "2026-11-18T15:00" });
+  const r = await c.call("create_card", { list_id: home.lists[0].id, list_name: home.lists[0].name, board_name: home.board.name, name: "Email Dana", due: "2026-11-18T15:00", due_label: "Wed, Nov 18, 3:00 PM CST" });
   expect(c.toolCalls()).toBe(2);
   expect(r.card).toMatchObject({ due_local: "Wed, Nov 18, 3:00 PM CST", due_status: "due_tomorrow", board: "Home", list: "Errands" });
 });
@@ -103,7 +103,7 @@ test("\"Add a Review list to Launch\", then \"put 'check copy' in it\": one call
 
   // "it" is the list just made: its id and the board's name come from that result.
   c.turn();
-  const card = await c.call("create_card", { assign: "nobody", board_name: list.board.name, list_name: list.list.name, list_id: list.list.id, name: "Check copy" });
+  const card = await c.call("create_card", { board_name: list.board.name, list_name: list.list.name, list_id: list.list.id, name: "Check copy" });
   expect(c.toolCalls()).toBe(1);
   expect(card.card).toMatchObject({ board: "Launch", list: "Review" });
 });
@@ -276,8 +276,8 @@ test("\"What's the status of the login ticket?\" finds Fix login bug", async () 
 test("\"Push the Email Dana card to Friday\" keeps its 3 PM time", async () => {
   const c = await conversation();
   const home = await c.call("list_cards", { board: "Home" });
-  const created = await c.call("create_card", { assign: "nobody", list_id: home.lists[0].id, list_name: home.lists[0].name, board_name: home.board.name, name: "Email Dana", due: "2026-11-18T15:00" });
-  const r = await c.call("update_card", { card_id: created.card.id, card_name: created.card.name, due: "2026-11-20" });
+  const created = await c.call("create_card", { list_id: home.lists[0].id, list_name: home.lists[0].name, board_name: home.board.name, name: "Email Dana", due: "2026-11-18T15:00", due_label: "Wed, Nov 18, 3:00 PM CST" });
+  const r = await c.call("update_card", { card_id: created.card.id, card_name: created.card.name, due: "2026-11-20", due_label: "Fri, Nov 20" });
   expect(r.card.due_local).toBe("Fri, Nov 20, 3:00 PM CST");
 });
 

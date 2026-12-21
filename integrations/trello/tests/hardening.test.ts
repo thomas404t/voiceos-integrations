@@ -48,7 +48,7 @@ test("writes need the whole board and list name when no id is passed", async () 
   const t = makeTrello();
   const { call } = await connect(t.execute);
   for (const [board_name, list_name] of [["Laun", "To Do"], ["Launch", "To"], ["Launch", "Doi"]]) {
-    const r = await call("create_card", { assign: "nobody", board_name, list_name, name: "N" });
+    const r = await call("create_card", { board_name, list_name, name: "N" });
     expect(r.isError).toBe(true);
   }
   expect(t.writes()).toEqual([]);
@@ -58,7 +58,7 @@ test("a list id passes with the same names that work without one (synonyms, a tr
   const t = makeTrello();
   const { call } = await connect(t.execute);
   for (const list_name of ["In Progress", "Doing list"]) {
-    const r = await call("create_card", { assign: "nobody", board_name: "Launch", list_id: L_DOING, list_name, name: list_name });
+    const r = await call("create_card", { board_name: "Launch", list_id: L_DOING, list_name, name: list_name });
     expect(r.isError).toBe(false);
     expect(r.card.list_id).toBe(L_DOING);
   }
@@ -152,7 +152,7 @@ test("update_card says so when Trello still shows a description it was asked to 
     return t.execute(slug, args);
   };
   const { call } = await connect(execute);
-  const r = await call("update_card", { card_id: C_LOGIN, card_name: "Fix login bug", description: "none" });
+  const r = await call("update_card", { card_id: C_LOGIN, card_name: "Fix login bug", clear_description: true });
   expect(r.not_cleared).toEqual(["description"]);
   expect(r.html).toContain("still shows");
 });
@@ -179,7 +179,7 @@ test("a bare date keeps the card's time down to the minute", async () => {
   const t = makeTrello();
   t.cards.find((c) => c.id === C_DOCS)!.due = "2026-11-20T21:30:00.000Z"; // Fri 3:30 PM in Chicago
   const { call } = await connect(t.execute);
-  await call("update_card", { card_id: C_DOCS, card_name: "Write docs", due: "2026-11-27" });
+  await call("update_card", { card_id: C_DOCS, card_name: "Write docs", due: "2026-11-27", due_label: "Fri, Nov 27" });
   expect(t.calls.at(-1)?.args.due).toBe("2026-11-27T21:30:00.000Z");
 });
 

@@ -118,6 +118,7 @@ const rendered = (name: string, args: Record<string, unknown>, edits: Record<str
   for (const n of nodes(root)) {
     if (n.type === "text") lines.push(resolveText(n.text, args));
     if (n.type === "textField" || n.type === "select") lines.push(valueOf(n.bind, args, edits) || `(${n.placeholder ?? ""})`);
+    if (n.type === "keyValue" && (!n.visibleIf || resolveText(n.visibleIf, args))) for (const r of n.rows) lines.push(`${r.label}: ${resolveText(r.value, args)}`);
   }
   return lines;
 };
@@ -190,16 +191,29 @@ test("every input says what it is, even when pre-filled (a label, not only a pla
   expect(unlabeled).toEqual([]);
 });
 
-test("pre-filled, update_card's three fields each carry a label", () => {
+test("pre-filled, update_card's two fields each carry a label", () => {
   const fields = nodes(cardOf("update_card")).filter((n) => n.type === "textField");
-  expect(fields.map((n) => n.label)).toEqual(["New name", "New description (replaces the current one)", "Due (your local time)"]);
+  expect(fields.map((n) => n.label)).toEqual(["New name", "New description (replaces the current one)"]);
 });
 
-test("due-date fields say which time zone a typed time is in", () => {
+// Fixed: "Due (your local time)" was an editable field showing 2026-12-30T14:00, and "Assign to"
+// an editable select showing "No one". Both are read-only rows now, and left out when not asked for.
+test("create_card: a New card header, the due date read-only and readable, the assignee only when it's the user", () => {
+  const args = { list_name: "To Do", board_name: "VoiceOS Test", name: "Book the venue" };
+  expect(rendered("create_card", args)).toEqual(["New card", "In", "To Do · VoiceOS Test", "Book the venue", "(Optional)"]);
+  expect(rendered("create_card", { ...args, due: "2026-12-30T14:00", due_label: "Wed, Dec 30, 2:00 PM CST", assign: "me" }).slice(5))
+    .toEqual(["Due: Wed, Dec 30, 2:00 PM CST", "Assign to: You"]);
   for (const name of ["create_card", "update_card"]) {
-    const due = nodes(cardOf(name)).find((n) => n.type === "textField" && bindKey(n.bind) === "due");
-    expect(due.label).toBe("Due (your local time)");
+    expect(nodes(cardOf(name)).filter((n) => "bind" in n).map((n) => bindKey(n.bind))).not.toContain("due");
+    expect(nodes(cardOf(name)).filter((n) => "bind" in n).map((n) => bindKey(n.bind))).not.toContain("assign");
   }
+});
+
+test("update_card: the due date is read-only, and a description clear shows as \"will be cleared\"", () => {
+  const args = { card_id: C_DOCS, card_name: "Write docs" };
+  expect(rendered("update_card", { ...args, new_name: "Docs" })).toEqual(["Update card", "Write docs", "Blank fields stay as they are.", "Docs", "(Keep the current description)"]);
+  expect(rendered("update_card", { ...args, clear_description: true, due: "none", due_label: "Removed" }).slice(5)).toEqual(["Description: Will be cleared", "Due: Removed"]);
+  expect(JSON.stringify(cardOf("update_card"))).not.toMatch(/\bnone\b/);
 });
 
 // Fixed: the confirm button ignores `color` (only non-primary buttons are tinted), so
@@ -236,60 +250,64 @@ test("create_card: Confirm stays disabled while the name is blank", () => {
   expect(canConfirm("create_board", { name: "Wedding" }, { description: "" })).toBe(true);
 });
 
-test("create_card: clearing the optional description and due fields creates a card without them", async () => {
+test("create_card: clearing the optional description creates a card without it", async () => {
   const t = makeTrello();
   const { call } = await connect(t.execute);
-  const args = { assign: "nobody", list_id: id("a", 1), list_name: "To Do", board_name: "Launch", name: "Ship v1", description: "Tag it", due: "2026-11-24" };
-  const r = await call("create_card", approved(args, { description: "", due: "" }));
+  const args = { list_id: id("a", 1), list_name: "To Do", board_name: "Launch", name: "Ship v1", description: "Tag it" };
+  const r = await call("create_card", approved(args, { description: "" }));
   expect(r.isError).toBe(false);
   expect(t.calls.at(-1)?.args).toEqual({ idList: id("a", 1), name: "Ship v1", pos: "bottom" });
 });
 
-test("create_card: a field the model left out and the user fills in is used", async () => {
+test("create_card: a description the model left out and the user fills in is used", async () => {
   const t = makeTrello();
   const { call } = await connect(t.execute);
-  const args = { assign: "nobody", list_id: id("a", 1), list_name: "To Do", board_name: "Launch", name: "Ship v1" };
-  expect(rendered("create_card", args)).toContain("(Optional, like 2026-11-20 or 2026-11-20T15:00)");
-  const r = await call("create_card", approved(args, { due: "2026-11-24" }));
-  expect(r.card.due).toBe("2026-11-24T18:00:00.000Z");
+  const args = { list_id: id("a", 1), list_name: "To Do", board_name: "Launch", name: "Ship v1" };
+  const r = await call("create_card", approved(args, { description: "Tag it" }));
+  expect(t.calls.at(-1)?.args).toMatchObject({ desc: "Tag it" });
+  expect(r.isError).toBe(false);
 });
 
 test("update_card: \"blank keeps it\" holds for each field the user clears", async () => {
   const t = makeTrello();
   const { call } = await connect(t.execute);
   const before = { ...t.cards.find((c) => c.id === C_DOCS) };
-  const args = { card_id: C_DOCS, card_name: "Write docs", new_name: "Write the docs", description: "Cover setup", due: "2026-11-24" };
-  const r = await call("update_card", approved(args, { description: "", due: "" }));
+  const args = { card_id: C_DOCS, card_name: "Write docs", new_name: "Write the docs", description: "Cover setup" };
+  const r = await call("update_card", approved(args, { description: "" }));
   expect(r.isError).toBe(false);
   expect(r.changed).toEqual(["name"]);
   const after = t.cards.find((c) => c.id === C_DOCS);
   expect(after).toMatchObject({ name: "Write the docs", desc: before.desc, due: before.due });
 });
 
-test("update_card: typing \"none\" in the due field clears the due date, as the placeholder says", async () => {
+// Fixed: typing "none" into the description field cleared the description.
+test("update_card: no edit on the card can clear the description", async () => {
   const t = makeTrello();
+  t.cards.find((c) => c.id === C_DOCS).desc = "Keep me";
   const { call } = await connect(t.execute);
-  const r = await call("update_card", approved({ card_id: C_DOCS, card_name: "Write docs" }, { due: "none" }));
-  expect(r.isError).toBe(false);
-  expect(t.cards.find((c) => c.id === C_DOCS).due).toBeNull();
+  const args = { card_id: C_DOCS, card_name: "Write docs", new_name: "Docs" };
+  await call("update_card", approved(args, { description: "" }));
+  expect(t.cards.find((c) => c.id === C_DOCS).desc).toBe("Keep me");
+  await call("update_card", approved({ card_id: C_DOCS, card_name: "Docs" }, { description: "none" }));
+  expect(t.cards.find((c) => c.id === C_DOCS).desc).toBe("none");
 });
 
 test("update_card: clearing the only changed field lets the user approve a no-op, which then fails", async () => {
   // Pins today's behavior: the card can't know, so the server's "Nothing to change" comes after approval.
   const t = makeTrello();
   const { call } = await connect(t.execute);
-  const args = { card_id: C_DOCS, card_name: "Write docs", due: "2026-11-24" };
-  expect(canConfirm("update_card", args, { due: "" })).toBe(true);
-  const r = await call("update_card", approved(args, { due: "" }));
+  const args = { card_id: C_DOCS, card_name: "Write docs", description: "Cover setup" };
+  expect(canConfirm("update_card", args, { description: "" })).toBe(true);
+  const r = await call("update_card", approved(args, { description: "" }));
   expect(r.isError).toBe(true);
   expect(r.error).toContain("Nothing to change");
   expect(t.writes()).toEqual([]);
 });
 
-test("update_card: a spoken-style date typed into the due field is refused before anything changes", async () => {
+test("update_card: a spoken-style due date is refused before anything changes", async () => {
   const t = makeTrello();
   const { call } = await connect(t.execute);
-  const r = await call("update_card", approved({ card_id: C_DOCS, card_name: "Write docs", new_name: "Renamed" }, { due: "Friday" }));
+  const r = await call("update_card", { card_id: C_DOCS, card_name: "Write docs", new_name: "Renamed", due: "Friday", due_label: "Fri, Nov 20" });
   expect(r.isError).toBe(true);
   expect(r.error).toContain("YYYY-MM-DD");
   expect(t.writes()).toEqual([]); // the rename didn't half-happen either
